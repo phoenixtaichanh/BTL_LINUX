@@ -1,0 +1,25 @@
+# Python bytecode and build artefacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+
+# Test and lint caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Editor and operating system noise
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Local scratch files
+.tmp/
+*.tar.gz

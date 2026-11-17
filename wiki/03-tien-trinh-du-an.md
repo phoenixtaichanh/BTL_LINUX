@@ -169,12 +169,13 @@ Mười lỗi chỉ lộ ra khi có máy chủ thật. Tất cả đã được 
 | **2026-11-09** | Hoàn tất tài liệu: viết lại `wiki/08-kiem-tra-bao-mat.md` theo log thật, bổ sung mục 1.17–1.28 nhật ký kỹ thuật, cập nhật báo cáo kỹ thuật, hướng dẫn cài đặt, README và tiến trình dự án |
 | **2026-11-09** | Phát hiện `authorized_keys` bị **nhân bản** mỗi lần provision (vi phạm idempotence D7) — sửa bằng phép hợp nhất `sort -u`; khôi phục khoá `tuananh` qua `vmrun` sau khi một lệnh escape sai làm rỗng file; xác minh chạy provision 2 lần liên tiếp, cả 3 tài khoản giữ **đúng 1 khoá** (mục 1.29–1.30 nhật ký) |
 | **2026-11-09** | Chạy toàn bộ dự án từ đầu trên máy trạm Windows: cài đặt, `hostkey add`, `provision`, `audit`, E2E 38/38 — phát hiện và sửa 3 lỗi chỉ lộ ra khi dùng thật: `hostkey add` không đọc được định dạng `known_hosts` của `ssh-keyscan`, `btl ssh` sập khi server trả về tiếng Việt (console Windows dùng code page cũ), Paramiko 5 bỏ accessor `cipher()`/`mac()` nên `--info` crash (mục 1.31–1.33 nhật ký) |
+| **2026-11-17** | Thêm **giao diện đồ hoạ** (web app chỉ dùng thư viện chuẩn của Python): tầng `btl/gui/service.py` dùng chung với dòng lệnh, `api.py` phân tán JSON, `server.py` lớp HTTP, và giao diện `index.html` + `style.css` + `app.js` với 8 tab. Lệnh mới `btl gui`. Sửa 7 lỗi phát hiện khi kiểm thử thật (mục 1.34-1.40), trong đó đáng chú ý là `known_hosts` băm theo mặc định của OpenSSH chưa được đọc, và tệp `.js` bị phục vụ sai kiểu nên trình duyệt không thực thi. Triển khai lên Ubuntu VM: **270 passed**, giao diện truy cập được từ máy trạm qua `192.168.118.128:8765` |
 
 ## 7. Chất lượng mã nguồn
 
 | Chỉ số | Kết quả |
 | --- | --- |
-| Số test | **200 passed, 1 skipped** |
+| Số test | **270 passed, 1 skipped** |
 | Test chạy | 0.61 giây |
 | Kiểm thử tích hợp | **38/38 PASS** trên Ubuntu 26.04 thật |
 | Kiểm toán cấu hình | **18/18 chỉ thị tuân thủ** trên VM thật |

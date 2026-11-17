@@ -28,6 +28,7 @@ BTL_Linux/
 │   ├── sftp/             # Client SFTP (có virtual root) + server
 │   ├── security/         # Sinh cấu hình hardening + auditor
 │   ├── provision/        # Provisioning Ubuntu idempotent
+│   ├── gui/              # Giao diện đồ hoạ (web app, chỉ dùng stdlib)
 │   └── cli.py            # Giao diện dòng lệnh
 ├── tests/                # Unit test (pytest)
 ├── scripts/              # Script hỗ trợ, cài đặt
@@ -42,10 +43,11 @@ Dự án đã được triển khai và kiểm thử **trên máy ảo thật**:
 
 | Hạng mục | Kết quả |
 | --- | --- |
-| Unit test | **200 passed, 1 skipped** |
+| Unit test | **270 passed, 1 skipped** |
 | Bộ test E2E tích hợp | **38/38 PASS** |
 | Kiểm định cấu hình (`btl audit`) | **18/18 compliant** |
 | Lớp phòng thủ hoạt động | 5/5 (sshd hardening, ufw, fail2ban, auditd, chroot jail) |
+| Giao diện đồ hoạ | Hoạt động trên cả máy trạm Windows và máy chủ Ubuntu |
 | Tương thích OpenSSH | Codec SCP của dự án đọc/ghi được với `/usr/bin/scp` và `/usr/bin/sftp` thật, hai chiều |
 
 > **Môi trường kiểm thử:** VMware Workstation 17 (NAT / VMnet8
@@ -119,6 +121,27 @@ btl sftp 192.168.118.128 -u alice -i ~/.ssh/id_ed25519 \
          --root /home/alice --path /
 ```
 
+## Giao diện đồ hoạ
+
+Dự án kèm theo một giao diện web chạy bằng thư viện chuẩn của Python, điều
+khiển đúng những module lõi mà dòng lệnh `btl` sử dụng.
+
+```powershell
+# Trên máy trạm Windows
+btl gui --open              # http://127.0.0.1:8765/
+```
+
+```bash
+# Trên máy chủ Ubuntu (cần mở cổng cho mạng quản lý)
+sudo ufw allow from 192.168.118.0/24 to any port 8765 proto tcp
+bash ~/btl-project/scripts/start-gui.sh
+```
+
+Giao diện có các tab: Kết nối, Terminal, Quản lý tệp (SFTP/SCP), Kiểm tra
+bảo mật, Host Keys, Cấu hình, Triển khai và Nhật ký.
+
+Chi tiết: [wiki/11-giao-dien-do-hoa.md](wiki/11-giao-dien-do-hoa.md).
+
 ## Tài liệu chi tiết
 
 Xem thư mục [`wiki/`](wiki/) :
@@ -135,6 +158,7 @@ Xem thư mục [`wiki/`](wiki/) :
 | [wiki/08-kiem-tra-bao-mat.md](wiki/08-kiem-tra-bao-mat.md) | Quy trình kiểm tra và đối chiếu bảo mật |
 | [wiki/09-tai-lieu-tham-khao.md](wiki/09-tai-lieu-tham-khao.md) | Tài liệu tham khảo, trích dẫn nguồn |
 | [wiki/10-nhat-ky-thuat.md](wiki/10-nhat-ky-thuat.md) | Nhật ký các phát hiện kỹ thuật |
+| [wiki/11-giao-dien-do-hoa.md](wiki/11-giao-dien-do-hoa.md) | Giao diện đồ hoạ: kiến trúc, cách chạy, gỡ lỗi |
 
 ## Yêu cầu môi trường
 

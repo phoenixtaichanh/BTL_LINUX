@@ -352,3 +352,17 @@ class TestContentTypes:
         content_type = response.headers.get("Content-Type", "")
         assert "javascript" in content_type
         assert len(response.read()) > 100
+
+    def test_a_client_that_hangs_up_does_not_crash_the_server(self, server):
+        # The browser closes the connection when the user navigates away.
+        # The server has to survive it and keep serving.
+        import socket
+
+        for _ in range(3):
+            client = socket.create_connection(("127.0.0.1", server.port), timeout=5)
+            client.sendall(b"GET / HTTP/1.1\r\nHost: x\r\n\r\n")
+            client.close()
+
+        # The server is still alive and answers.
+        body = call(server, "state")
+        assert body["ok"] is True

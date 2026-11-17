@@ -730,6 +730,100 @@ nguồn sự thật duy nhất**. Bài học này đã được đưa vào quy t
 đổi vào codec phải kèm đối chiếu với `scp.c` và test round-trip.
 
 
+### 1.34. Giao diện đồ hoạ không chạy vì tệp `.js` bị phục vụ sai kiểu
+
+- **Hiện tượng:** Trang giao diện hiện ra nhưng không có gì hoạt động: nhấn
+  tab không chuyển, nút không phản ứng. Trong console của trình duyệt không
+  có lỗi cú pháp nào.
+- **Nguyên nhân:** `mimetypes.guess_type()` trên Windows tra cứu sổ đăng ký
+  hệ thống, và sổ đăng ký đó **không** ánh xạ `.js` sang
+  `text/javascript`. Tệp vì thế được phục vụ với kiểu `text/plain`.
+  Theo đặc tả HTML, một tệp script có kiểu `text/plain` **không được thực
+  thi**; trình duyệt chỉ bỏ qua nó trong im lặng.
+- **Sửa:** Bảng `CONTENT_TYPES` trong `btl/gui/server.py` khai báo tường minh
+  kiểu của các tệp giao diện, và hàm `content_type_for()` dùng bảng đó
+  trước khi quay lại `mimetypes`.
+- **Bài học:** Kiểu nội dung của tệp tĩnh là một phần của hợp đồng giữa máy
+  chủ và trình duyệt, không phải chi tiết hình thức. Nó phải được kiểm thử
+  bằng một yêu cầu HTTP thật, vì kiểm thử chỉ kiểm tra nội dung tệp thì
+  không phát hiện ra lỗi này.
+
+### 1.35. Thuộc tính `hidden` bị lớp CSS ghi đè
+
+- **Hiện tượng:** Trường "Mật khẩu" hiện ra dù đang chọn xác thực bằng khóa
+  công khai.
+- **Nguyên nhân:** Quy tắc `.field { display: block; }` có độ ưu tiên cao hơn
+  quy tắc mặc định của trình duyệt cho thuộc tính `hidden`, nên phần tử vẫn
+  được hiển thị.
+- **Sửa:** Thêm `[hidden] { display: none !important; }` vào đầu tệp CSS.
+- **Bài học:** `display` trong CSS ghi đè thuộc tính `hidden` của HTML. Khi
+  dùng `hidden` để ẩn/hiện khối giao diện, phải có quy tắc CSS bổ sung.
+
+### 1.36. `known_hosts` băm không được đọc, mọi máy chủ bị từ chối
+
+- **Hiện tượng:** Giao diện báo `unknown host key for 192.168.118.128`, dù
+  `ssh-keyscan` đã thêm host key vào `~/.ssh/known_hosts`.
+- **Nguyên nhân:** OpenSSH **băm tên máy chủ** trong `known_hosts` theo mặc
+  định, theo dạng `|1|<salt b64>|<hash b64>`. `KnownHostsStore.load()` bỏ qua
+  mọi dòng bắt đầu bằng `|`, vì đoạn mã cho rằng không thể đối chiếu hash mà
+  không có salt. Nhưng salt **có** nằm trong tệp, nên phải đối chiếu được:
+  OpenSSH dùng HMAC-SHA1(salt, tên máy chủ).
+- **Sửa:** Bổ sung `_hmac_hash()` và `_hashed_entry_matches()` trong
+  `btl/ssh/hostkeys.py`; `find()` và `remove()` giờ so khớp cả dạng băm.
+- **Sửa phụ:** Bổ sung `matches_host_pattern()` để hỗ trợ trường host có
+  ký tự đại diện `*` và `?`, và nhiều mẫu phân tách bởi dấu phẩy.
+- **Bài học:** Mặc định của OpenSSH là băm. Một triển khai tương thích phải
+  đọc được định dạng mặc định, nếu không nó sẽ hỏng trên mọi hệ thống Ubuntu
+  mặc định. Đây là lỗi do **giả định** rằng `known_hosts` luôn ở dạng rõ.
+
+### 1.37. Biến lớp Python không nhìn thấy biến cùng tên ở scope ngoài
+
+- **Hiện tượng:** `NameError: name 'service' is not defined` khi tạo handler.
+- **Nguyên nhân:** Trong thân của một `class`, tên biến được gán sẽ thuộc về
+  không gian tên của lớp, nên `service = service` tra cứu `service` bên
+  phải cũng trong không gian tên của lớp, nơi chưa có định nghĩa nào.
+- **Sửa:** Đặt biến vào một tên khác ở scope ngoài (`app_service`, `app_api`)
+  rồi gán vào thuộc tính lớp.
+- **Bài học:** Trong thân lớp, phải phân biệt rõ tên biến cục bộ của lớp và
+  tên được tham chiếu từ scope ngoài.
+
+### 1.38. `pkill -f 'btl gui'` giết luôn chính lệnh SSH đang chạy
+
+- **Hiện tượng:** Lệnh SSH báo lỗi và không thực thi được phần còn lại.
+- **Nguyên nhân:** `pkill -f` khớp theo *toàn bộ dòng lệnh*. Dòng lệnh của
+  chính lệnh SSH chứa chuỗi `btl gui`, nên nó khớp chính nó.
+- **Sửa:** Lưu PID vào tệp `/tmp/btl-gui.pid` khi khởi động và dùng
+  `kill "$(cat /tmp/btl-gui.pid)"` để dừng.
+- **Bài học:** `pkill -f` nguy hiểm khi mẫu khớp có thể xuất hiện trong dòng
+  lệnh của chính người gọi.
+
+### 1.39. `ufw` chặn giao diện đồ hoạ chạy trên máy chủ
+
+- **Hiện tượng:** Giao diện phục vụ bình thường trong máy chủ
+  (`ss -tln` cho thấy đang lắng nghe `0.0.0.0:8765`), nhưng máy trạm không
+  kết nối được, hết thời gian chờ.
+- **Nguyên nhân:** Chính sách mặc định của `ufw` là chặn mọi kết nối đến,
+  chỉ có ngoại lệ cho cổng SSH.
+- **Sửa:** `sudo ufw allow from 192.168.118.0/24 to any port 8765 proto tcp`.
+  Chỉ cho phép mạng quản lý, không mở cho mọi nơi.
+- **Bài học:** Một dịch vụ có thể đang chạy hoàn toàn đúng mà vẫn không
+  truy cập được từ ngoài. Kiểm tra tường lửa phải là một bước chẩn đoán
+  chuẩn, cùng với việc kiểm tra dịch vụ có đang lắng nghe hay không.
+
+### 1.40. Trình duyệt ngắt kết nối làm đầy log bằng traceback
+
+- **Hiện tượng:** `/tmp/btl-gui.log` chứa hàng loạt traceback
+  `ConnectionResetError` mỗi khi người dùng tải lại trang.
+- **Nguyên nhân:** `BaseHTTPRequestHandler.handle_one_request()` coi mọi lỗi
+  socket là lỗi nghiêm trọng và in ra toàn bộ traceback.
+- **Sửa:** Ghi đè `handle_one_request()` trong `GuiHandler` để bỏ qua
+  `ConnectionResetError`, `BrokenPipeError` và `TimeoutError`.
+- **Bài học:** Một ứng dụng web luôn nhận được kết nối bị ngắt. Nếu mỗi
+  lần đóng trang đều tạo ra traceback thì log thật sự sẽ bị nhiễu và những
+  lỗi quan trọng sẽ bị chôn vùi.
+
+---
+
 ---
 
 ## 4. Đề xuất cải thiện

@@ -15,11 +15,10 @@ from __future__ import annotations
 import json
 import mimetypes
 import os
-import posixpath
 import socket
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Optional
 from urllib.parse import urlparse
 
 from ..utils.logging import get_logger
@@ -89,6 +88,22 @@ class GuiHandler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
         """Send the access log to the project logger instead of stderr."""
         logger.debug("%s - %s", self.address_string(), format % args)
+
+    def handle_one_request(self) -> None:
+        """Serve one request, ignoring a client that hangs up early.
+
+        The browser closes the connection when the user navigates away or
+        reloads the page.  The standard handler treats the resulting
+        ``ConnectionResetError`` as a failure and prints a full traceback
+        for every such event, which fills the log with noise that hides
+        the real problems.
+        """
+        try:
+            super().handle_one_request()
+        except (ConnectionResetError, BrokenPipeError, TimeoutError) as exc:
+            logger.debug("the client closed the connection: %s", exc)
+        except OSError as exc:
+            logger.debug("the connection failed: %s", exc)
 
     # -- helpers ---------------------------------------------------------
 

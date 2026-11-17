@@ -12,11 +12,9 @@ from a script, from the CLI or from a web request handler.
 
 from __future__ import annotations
 
-import base64
 import os
-import shlex
 import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
 from ..provision.provisioner import (

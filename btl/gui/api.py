@@ -12,12 +12,11 @@ and turns the result or the exception into a response.
 
 from __future__ import annotations
 
-import os
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Dict
 
 from ..utils.errors import BTLException, ConfigError
 from ..utils.logging import get_logger
-from .service import Service, Session
+from .service import Service
 
 logger = get_logger("gui.api")
 

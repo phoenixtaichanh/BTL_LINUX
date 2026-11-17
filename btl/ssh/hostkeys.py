@@ -91,6 +91,90 @@ def _fingerprint(key_type: str, key_data: str) -> str:
     return "SHA256:" + base64.b64encode(digest).decode("ascii").rstrip("=")
 
 
+def _hmac_hash(salt: bytes, hostname: str) -> bytes:
+    """Compute the HMAC-SHA1 of *hostname*, as OpenSSH does.
+
+    OpenSSH hashes the host names in ``known_hosts`` by default, so that
+    the file does not disclose which hosts are known.  The hash is an
+    HMAC-SHA1 over the salt and the host name, which makes it impossible
+    to reverse, but it can still be *verified*: the salt is stored next to
+    the hash, so the host name can be checked against it.
+
+    Args:
+        salt: The random salt stored in the file.
+        hostname: The host name to check.
+
+    Returns:
+        The 20 byte digest.
+    """
+    import hmac
+
+    return hmac.new(salt, hostname.encode("utf-8"), "sha1").digest()
+
+
+def matches_host_pattern(pattern: str, hostname: str) -> bool:
+    """Return whether *hostname* matches the host field of an entry.
+
+    The host field of a ``known_hosts`` entry can hold several patterns
+    separated by commas, and every pattern may use the wildcard characters
+    ``*`` and ``?``.
+
+    Args:
+        pattern: The host field as stored in the file.
+        hostname: The host name to check.
+
+    Returns:
+        ``True`` when the host name matches one of the patterns.
+    """
+    import fnmatch
+
+    for candidate in pattern.split(","):
+        candidate = candidate.strip()
+        if not candidate:
+            continue
+        if fnmatch.fnmatch(hostname, candidate):
+            return True
+    return False
+
+
+def is_hashed_host(host_field: str) -> bool:
+    """Return whether a host field uses the hashed form.
+
+    The hashed form is ``|1|<base64 salt>|<base64 hash>``.
+    """
+    return host_field.startswith("|1|")
+
+
+def _hashed_entry_matches(host_field: str, candidates: "set[str]") -> bool:
+    """Return whether a hashed host field belongs to one of *candidates*.
+
+    Args:
+        host_field: The host field as stored in the file.
+        candidates: The host names that are being looked up.
+
+    Returns:
+        ``True`` when one of the candidates produces the stored hash.
+    """
+    import base64
+
+    parts = host_field.split("|")
+    # The format is "|1|<salt>|<hash>", so a valid field has four parts
+    # when the leading empty string is counted.
+    if len(parts) != 4 or parts[1] != "1":
+        return False
+
+    try:
+        salt = base64.b64decode(parts[2])
+        expected = base64.b64decode(parts[3])
+    except Exception:  # noqa: BLE001 - a malformed entry simply never matches
+        return False
+
+    for candidate in candidates:
+        if _hmac_hash(salt, candidate) == expected:
+            return True
+    return False
+
+
 class KnownHostsStore:
     """A ``known_hosts`` file with strict verification semantics."""
 
@@ -109,10 +193,6 @@ class KnownHostsStore:
             for raw in handle:
                 line = raw.strip()
                 if not line or line.startswith("#"):
-                    continue
-                # Hashed hostnames start with "|1|" and are skipped because
-                # we cannot match them without the salt.
-                if line.startswith("|"):
                     continue
                 parts = line.split()
                 if len(parts) < 3:
@@ -154,7 +234,21 @@ class KnownHostsStore:
             # OpenSSH brackets the host when a non default port is used.
             candidates.add(f"[{hostname}]:{port}")
 
-        return [entry for entry in self.load() if entry.hostname in candidates]
+        matching = []
+        for entry in self.load():
+            if entry.hostname in candidates:
+                matching.append(entry)
+                continue
+
+            # OpenSSH hashes the host names in the file by default, so a
+            # plain comparison would never match.  The hash can still be
+            # verified, because the salt is stored next to it.
+            if is_hashed_host(entry.hostname) and _hashed_entry_matches(
+                entry.hostname, candidates
+            ):
+                matching.append(entry)
+
+        return matching
 
     def add(
         self,
@@ -190,8 +284,18 @@ class KnownHostsStore:
         candidates = {hostname}
         if port != 22:
             candidates.add(f"[{hostname}]:{port}")
-        kept = [entry for entry in entries if entry.hostname not in candidates]
-        removed = len(entries) - len(kept)
+
+        kept = []
+        removed = 0
+        for entry in entries:
+            applies = entry.hostname in candidates
+            if not applies and is_hashed_host(entry.hostname):
+                applies = _hashed_entry_matches(entry.hostname, candidates)
+            if applies:
+                removed += 1
+            else:
+                kept.append(entry)
+
         if removed:
             self.save(kept)
         return removed
@@ -323,5 +427,7 @@ __all__ = [
     "KnownHostsStore",
     "SUPPORTED_KEY_TYPES",
     "format_known_hosts",
+    "is_hashed_host",
+    "matches_host_pattern",
     "reverse_dns_lookup",
 ]
