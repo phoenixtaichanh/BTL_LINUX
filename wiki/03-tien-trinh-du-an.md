@@ -1,6 +1,6 @@
 # 03 - Tiến trình dự án
 
-> Cập nhật gần nhất: **2026-11-09**
+> Cập nhật gần nhất: **2026-12-12**
 
 ## 1. Tổng quan
 
@@ -85,6 +85,8 @@
 | E8 | Đối chiếu codec SCP với mã nguồn OpenSSH | ✅ Hoàn thành | Đọc `scp.c`, sửa 4 lỗi framing (mục 1.11–1.15 của nhật ký) |
 | E9 | Đối chiếu codec SCP với `/usr/bin/scp` thật | ✅ Hoàn thành | Interop hai chiều PASS trên VM (mục 1.17 nhật ký) |
 | E10 | Tài liệu kiểm tra bảo mật theo kết quả thật | ✅ Hoàn thành | `wiki/08-kiem-tra-bao-mat.md` — log thật, bằng chứng, ma trận truy vết |
+| E11 | Chạy lại toàn bộ trên VM (2026-12-12) | ✅ Hoàn thành | 286 test trên VM, E2E 38/38, audit 18/18, GUI + CLI kiểm tra trực tiếp |
+| E12 | Test hồi quy cho lỗi tải về ghi đè tệp nguồn | ✅ Hoàn thành | `TestDownloadCollision` — fail trước khi sửa, pass sau khi sửa |
 
 ## 3. Kết quả kiểm thử tích hợp trên máy ảo thật
 
@@ -171,12 +173,18 @@ Mười lỗi chỉ lộ ra khi có máy chủ thật. Tất cả đã được 
 | **2026-11-09** | Chạy toàn bộ dự án từ đầu trên máy trạm Windows: cài đặt, `hostkey add`, `provision`, `audit`, E2E 38/38 — phát hiện và sửa 3 lỗi chỉ lộ ra khi dùng thật: `hostkey add` không đọc được định dạng `known_hosts` của `ssh-keyscan`, `btl ssh` sập khi server trả về tiếng Việt (console Windows dùng code page cũ), Paramiko 5 bỏ accessor `cipher()`/`mac()` nên `--info` crash (mục 1.31–1.33 nhật ký) |
 | **2026-11-17** | Thêm **giao diện đồ hoạ** (web app chỉ dùng thư viện chuẩn của Python): tầng `btl/gui/service.py` dùng chung với dòng lệnh, `api.py` phân tán JSON, `server.py` lớp HTTP, và giao diện `index.html` + `style.css` + `app.js` với 8 tab. Lệnh mới `btl gui`. Sửa 7 lỗi phát hiện khi kiểm thử thật (mục 1.34-1.40), trong đó đáng chú ý là `known_hosts` băm theo mặc định của OpenSSH chưa được đọc, và tệp `.js` bị phục vụ sai kiểu nên trình duyệt không thực thi. Triển khai lên Ubuntu VM: **270 passed**, giao diện truy cập được từ máy trạm qua `192.168.118.128:8765` |
 
+| **2026-12-12** | **Chạy lại toàn bộ dự án trên máy ảo VMware Ubuntu 26.04 (`192.168.118.128`)**: đồng bộ mã nguồn, cài `pip install -e .` trong `btl-venv` (Python 3.14), chạy unit test **286 passed** trên VM và **285 passed, 1 skipped** trên Windows; chạy lại bộ E2E **38/38 PASS**; `btl audit` báo **18/18 tuân thủ**; khởi động `btl gui` trên VM và kiểm tra toàn bộ API qua HTTP từ máy trạm (kết nối, chạy lệnh, audit, SFTP liệt kê/đọc/tải lên/tải xuống inline); kiểm tra `btl ssh`, `btl scp` (cả hai chiều, tệp và thư mục đệ quy) và `btl sftp` từ VM |
+| **2026-12-12** | **Phát hiện và sửa lỗi tải về cắt cụt tệp nguồn** (`btl scp --download`): sink đặt tên theo tên phía máy chủ nên ghi đè lên tệp trùng tên trong thư mục đích, có thể là chính tệp đang tải. Nay nhận vào thư mục tạm rồi đổi tên. Bổ sung 3 test hồi quy (`TestDownloadCollision`) đã được kiểm chứng là **fail trước khi sửa, pass sau khi sửa** (mục 1.41 nhật ký) |
+| **2026-12-12** | Cải thiện thông báo lỗi SCP: dòng bắt đầu bằng `\x01`/`\x02` từ peer được hiển thị nguyên văn thay vì `unknown control message type` — thêm 2 unit test |
+| **2026-12-12** | Dọn lint: xoá import thừa trong `tests/test_hostkeys.py`; `ruff --select F` sạch trên `btl`, `tests`, `scripts` |
+| **2026-12-12** | Ghi nhận lỗi môi trường VM: `sed -i` sau khi đồng bộ SFTP làm mất byte cuối tệp → bỏ bước chuyển CRLF sang LF cho mã nguồn (Python không cần), chỉ giữ cho `.sh` (mục 1.42 nhật ký) |
+
 ## 7. Chất lượng mã nguồn
 
 | Chỉ số | Kết quả |
 | --- | --- |
-| Số test | **270 passed, 1 skipped** |
-| Test chạy | 0.61 giây |
+| Số test | **285 passed, 1 skipped** (Windows) · **286 passed** trên Ubuntu 26.04 |
+| Test chạy | 7.2 giây (Windows) · 1.4 giây (VM) |
 | Kiểm thử tích hợp | **38/38 PASS** trên Ubuntu 26.04 thật |
 | Kiểm toán cấu hình | **18/18 chỉ thị tuân thủ** trên VM thật |
 | Lint | ruff (`--select F`) — không còn lỗi |

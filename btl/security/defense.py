@@ -246,6 +246,12 @@ def sshd_effective_config() -> "Dict[str, str]":
     configuration as sshd would actually interpret it, after all drop-in
     files have been merged.
 
+    ``sshd -T`` needs to read the host keys, and those are only readable by
+    root.  A plain call therefore fails for an ordinary user with "no host
+    keys available".  When that happens the call is retried through
+    ``sudo -n``, so the local audit works for an administrator who has
+    passwordless sudo but is not root.
+
     Returns:
         A mapping of directive name to effective value.
 
@@ -255,25 +261,37 @@ def sshd_effective_config() -> "Dict[str, str]":
     """
     import subprocess
 
-    try:
-        completed = subprocess.run(
-            ["sshd", "-T"],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=15,
-        )
-    except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
-        raise ConfigError(f"could not run 'sshd -T': {exc}") from exc
+    attempts = [
+        ["sshd", "-T"],
+        ["sudo", "-n", "sshd", "-T"],
+    ]
 
-    if completed.returncode != 0:
-        raise ConfigError(
-            f"'sshd -T' failed with status {completed.returncode}: "
-            f"{completed.stderr.strip()}"
-        )
+    output = ""
+    errors: "List[str]" = []
+    for command in attempts:
+        try:
+            completed = subprocess.run(
+                command,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=15,
+            )
+        except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
+            errors.append(f"{command[0]}: {exc}")
+            continue
+
+        if completed.returncode == 0:
+            output = completed.stdout
+            break
+
+        errors.append(f"{' '.join(command)}: {completed.stderr.strip()}")
+
+    if not output:
+        raise ConfigError("'sshd -T' failed: " + "; ".join(errors))
 
     effective: "Dict[str, str]" = {}
-    for line in completed.stdout.splitlines():
+    for line in output.splitlines():
         line = line.strip()
         if not line or line.startswith("#"):
             continue

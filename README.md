@@ -43,7 +43,7 @@ Dự án đã được triển khai và kiểm thử **trên máy ảo thật**:
 
 | Hạng mục | Kết quả |
 | --- | --- |
-| Unit test | **270 passed, 1 skipped** |
+| Unit test | **285 passed, 1 skipped** (Windows) · **286 passed** (Ubuntu VM) |
 | Bộ test E2E tích hợp | **38/38 PASS** |
 | Kiểm định cấu hình (`btl audit`) | **18/18 compliant** |
 | Lớp phòng thủ hoạt động | 5/5 (sshd hardening, ufw, fail2ban, auditd, chroot jail) |

@@ -367,6 +367,7 @@ ls -ld /opt/sftp-jails/ftpsvc /opt/sftp-jails/ftpsvc/upload
 | `Connection timed out` giữa chừng khi chạy E2E | Server dùng `ufw limit 22/tcp` | Bỏ cờ `--ufw-limit-ssh`, hoặc `sudo ufw allow 22/tcp` |
 | Tự nhiên mất kết nối ngay sau provision | Tài khoản không thuộc `sshusers` | `sudo usermod -aG sshusers <user>` rồi `sudo systemctl reload ssh` |
 | `unknown host key for ...` | Chưa tin cậy host key | `btl hostkey add <host> --key-file <file>` |
+| `Private key file is encrypted` / E2E toàn bộ FAIL | Khoá riêng có passphrase | Truyền `--passphrase`, hoặc dùng `ssh-agent`, hoặc tạo khoá riêng **không** passphrase cho bộ test: `ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_ed25519_test` |
 | `could not connect ... timed out` ngay sau provision | Firewall chặn cổng SSH | `sudo ufw allow 22/tcp` qua console |
 | Bị fail2ban ban | Bộ test thử đăng nhập sai có chủ đích | `sudo fail2ban-client set sshd unbanip <ip>` và thêm dải quản trị vào `ignoreip` |
 

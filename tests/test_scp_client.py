@@ -196,3 +196,101 @@ class TestDownloadDestination:
         assert written == [str(target)]
         assert target.read_text() == "data"
         assert not source.exists()
+
+
+class TestDownloadCollision:
+    """A download must not destroy a local file that shares the remote name.
+
+    The sink writes under the *server's* file name, and that name can be the
+    same as the requested local name -- in the worst case the very file that
+    is being downloaded, which would truncate the source while the server is
+    still reading from it.
+    """
+
+    def _client_with_stream(self, *segments):
+        from btl.scp.client import SCPClient
+
+        channel = FakeChannel(*segments)
+
+        def exec_command(command, *args, **kwargs):
+            channel.command = command
+
+        channel.exec_command = exec_command
+
+        client = SCPClient.__new__(SCPClient)
+        client.block_size = 1024
+        client.timeout = None
+        client.remote_scp_path = "scp"
+        client._open_channel = lambda: channel
+        return client
+
+    def test_an_existing_file_with_the_remote_name_is_replaced(self, tmp_path):
+        wanted = tmp_path / "data.txt"
+        wanted.write_bytes(b"OLD CONTENT THAT MUST SURVIVE UNTIL THE END")
+
+        client = self._client_with_stream(
+            b"C0644 5 data.txt\n", b"hello" + EOF_MARKER
+        )
+        result = client.get("/srv/data.txt", str(wanted))
+
+        assert wanted.read_bytes() == b"hello"
+        assert result.transferred == [str(wanted)]
+
+    def test_the_source_is_not_truncated_by_the_destination(self, tmp_path):
+        # The requested local name equals the remote name, so a sink that
+        # wrote directly into the destination would open the source file for
+        # writing and truncate it while the server is still reading from it.
+        # The fake channel reads the body lazily, exactly like a real server.
+        from btl.scp.client import SCPClient
+
+        source = tmp_path / "server.txt"
+        source.write_bytes(b"the original bytes")
+
+        class LazyChannel(FakeChannel):
+            def __init__(self):
+                size = len(source.read_bytes())
+                super().__init__(b"C0644 %d server.txt\n" % size)
+                self._handle = None
+                self._exhausted = False
+
+            def recv(self, size):
+                if self._handle is None:
+                    line = super().recv(size)
+                    if not line:
+                        return b""
+                    self._handle = source.open("rb")
+                    return line
+                if self._exhausted:
+                    return b""
+                data = self._handle.read(size)
+                if not data:
+                    # The server sends the end-of-body marker, then closes.
+                    self._exhausted = True
+                    self._handle.close()
+                    return EOF_MARKER
+                return data
+
+            def exec_command(self, command, *args, **kwargs):
+                self.command = command
+
+        channel = LazyChannel()
+        client = SCPClient.__new__(SCPClient)
+        client.block_size = 1024
+        client.timeout = None
+        client.remote_scp_path = "scp"
+        client._open_channel = lambda: channel
+
+        result = client.get("/srv/server.txt", str(source))
+
+        assert source.read_bytes() == b"the original bytes"
+        assert result.transferred == [str(source)]
+
+    def test_no_staging_directory_is_left_behind(self, tmp_path):
+        wanted = tmp_path / "kept.txt"
+
+        client = self._client_with_stream(
+            b"C0644 5 kept.txt\n", b"hello" + EOF_MARKER
+        )
+        client.get("/srv/kept.txt", str(wanted))
+
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["kept.txt"]

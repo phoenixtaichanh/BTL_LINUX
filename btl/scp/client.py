@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import os
 import posixpath
+import shutil
+import tempfile
 from dataclasses import dataclass
 from typing import Callable, List, Optional, Tuple
 
@@ -367,27 +369,38 @@ class SCPClient:
             command += " -r"
         command += f" {self._quote_remote(remote_path)}"
 
+        local_path = os.path.abspath(local_path)
+
+        # The sink resolves every incoming name against its destination
+        # directory, so the destination has to be a directory.  When a
+        # single file is requested the directory is the parent of the
+        # requested name, and the file keeps the name the caller asked
+        # for instead of the name the server happens to use.
+        destination, rename_to = self._prepare_destination(
+            local_path, remote_path, recursive
+        )
+        os.makedirs(destination, exist_ok=True)
+
+        # A single file is received into a private staging directory first.
+        # The sink names the file after the *server's* name, and that name can
+        # collide with a file that already exists in the destination -- in the
+        # worst case with the very file that is being downloaded, which would
+        # truncate the source while the server is still reading it.
+        staging: Optional[str] = None
+        receive_into = destination
+        if rename_to:
+            staging = tempfile.mkdtemp(prefix=".btl-scp-", dir=destination)
+            receive_into = staging
+
         channel = self._open_channel()
         try:
             channel.exec_command(command)
-
-            local_path = os.path.abspath(local_path)
-
-            # The sink resolves every incoming name against its destination
-            # directory, so the destination has to be a directory.  When a
-            # single file is requested the directory is the parent of the
-            # requested name, and the file keeps the name the caller asked
-            # for instead of the name the server happens to use.
-            destination, rename_to = self._prepare_destination(
-                local_path, remote_path, recursive
-            )
-            os.makedirs(destination, exist_ok=True)
 
             # One reader for the whole stream: control lines and file bodies
             # share the same byte stream.
             reader = self._make_reader(channel)
 
-            sink = ScpSink(destination, preserve_times=preserve_times)
+            sink = ScpSink(receive_into, preserve_times=preserve_times)
 
             # The remote process runs in source mode (``scp -f``), which
             # waits for the sink's ready byte before sending anything.  The
@@ -397,7 +410,11 @@ class SCPClient:
         finally:
             channel.close()
 
-        written = self._apply_rename(written, destination, rename_to)
+        if staging is not None:
+            try:
+                written = self._apply_rename(written, destination, rename_to)
+            finally:
+                shutil.rmtree(staging, ignore_errors=True)
         return TransferResult(transferred=written, direction="get")
 
     def _prepare_destination(

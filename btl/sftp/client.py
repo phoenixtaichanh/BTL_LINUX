@@ -23,7 +23,7 @@ import paramiko
 
 from ..utils.errors import SFTPError, ValidationError
 from ..utils.logging import get_logger
-from ..utils.paths import SafePath, native_to_remote
+from ..utils.paths import is_within
 
 logger = get_logger("sftp.client")
 
@@ -74,12 +74,27 @@ class SFTPClient:
         """Resolve *path* inside the virtual root.
 
         The returned path is a *remote* POSIX path, because it is what has to
-        be sent to the server.  The confinement check is performed against the
-        native representation of the root.
+        be sent to the server.
+
+        The virtual root lives on the *server*, so the resolution is purely
+        lexical: the local filesystem knows nothing about it and its
+        ``realpath`` checks would be meaningless.  Two situations have to be
+        distinguished:
+
+        * the requested path already names a location inside the root, for
+          example ``/upload/data.csv`` with the root ``/upload``.  Such a path
+          is used unchanged, because the client and the server share the same
+          view of the filesystem;
+        * the requested path is relative to the root, for example ``/`` with
+          the root ``/opt/sftp-jails/ftpsvc``.  Such a path is joined onto
+          the root.
+
+        Either way the result is guaranteed to be inside the root, and a
+        path that names a parent directory is refused outright.
 
         Args:
             path: The requested path.
-            must_exist: Whether the path must exist.
+            must_exist: Whether the path must exist on the server.
 
         Returns:
             The resolved absolute remote path.
@@ -91,17 +106,59 @@ class SFTPClient:
             raise ValidationError("path must not be empty")
 
         if self._root:
-            resolved = SafePath.resolve(
-                self._root, path, allow_absolute=False, must_exist=must_exist
-            )
-            return native_to_remote(resolved.path, self._root)
+            target = self._resolve_inside_root(path)
+        else:
+            # Without a root the path is used as given, but still normalised.
+            if not path.startswith("/"):
+                raise ValidationError(
+                    "an absolute path is required when no virtual root is configured"
+                )
+            target = posixpath.normpath(path)
 
-        # Without a root the path is used as given, but still normalised.
-        if not path.startswith("/"):
+        if must_exist:
+            # The check has to run on the server: the path refers to a
+            # remote filesystem, so a local check would be meaningless.
+            try:
+                self._sftp.stat(target)
+            except IOError as exc:
+                raise ValidationError(f"path {path!r} does not exist") from exc
+
+        return target
+
+    def _resolve_inside_root(self, path: str) -> str:
+        """Resolve *path* so that the result stays inside the virtual root.
+
+        Args:
+            path: The requested path.
+
+        Returns:
+            The absolute remote path inside the root.
+
+        Raises:
+            ValidationError: If the path escapes the root.
+        """
+        raw_parts = [p for p in path.replace("\\", "/").split("/") if p and p != "."]
+
+        # A parent directory reference is rejected instead of being collapsed
+        # away.  Collapsing it would keep the request inside the root, but it
+        # would also hide the attempt from the operator.
+        if any(part == ".." for part in raw_parts):
             raise ValidationError(
-                "an absolute path is required when no virtual root is configured"
+                f"path {path!r} contains a parent directory reference"
             )
-        return posixpath.normpath(path)
+
+        if path.startswith("/") and is_within(self._root, path):
+            # The path already names a location inside the root.
+            return posixpath.normpath(path)
+
+        relative = "/".join(raw_parts)
+        target = posixpath.join(self._root, relative) if relative else self._root
+
+        if not is_within(self._root, target):
+            raise ValidationError(
+                f"path {path!r} escapes the permitted root {self._root!r}"
+            )
+        return target
 
     def _display(self, path: str) -> str:
         """Return a path relative to the virtual root, for display."""

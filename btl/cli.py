@@ -43,6 +43,27 @@ logger = get_logger("cli")
 # ----------------------------------------------------------------------
 
 
+def _expand_path(value: "Optional[str]") -> "Optional[str]":
+    """Expand a leading ``~`` in a path argument.
+
+    The shell only expands ``~`` when it appears literally on the command
+    line.  A path that is stored in a variable -- ``ARGS="--identity
+    ~/.ssh/id_ed25519"; btl audit $ARGS`` -- arrives here unexpanded, and
+    ``os.path.exists("~/.ssh/id_ed25519")`` is then false, which produces the
+    misleading error "private key not found".  Expanding it here makes the
+    two spellings behave the same.
+
+    Args:
+        value: The path as typed, or ``None``.
+
+    Returns:
+        The path with ``~`` and environment variables expanded, or ``None``.
+    """
+    if not value:
+        return value
+    return os.path.expandvars(os.path.expanduser(value))
+
+
 def _add_connection_arguments(
     parser: argparse.ArgumentParser,
     *,
@@ -117,13 +138,13 @@ def _build_connection(args: argparse.Namespace) -> ConnectionConfig:
 
     auth = AuthConfig(
         method=method,
-        key_path=args.identity,
+        key_path=_expand_path(args.identity),
         password=args.password,
         passphrase=args.passphrase,
     )
 
     policy = HostKeyPolicy(
-        KnownHostsStore(args.known_hosts),
+        KnownHostsStore(_expand_path(args.known_hosts)),
         auto_accept=args.auto_accept_host_key,
     )
 
@@ -293,7 +314,7 @@ def cmd_sftp(args: argparse.Namespace) -> int:
 
 def cmd_hostkey(args: argparse.Namespace) -> int:
     """Manage the trusted host key store."""
-    store = KnownHostsStore(args.known_hosts)
+    store = KnownHostsStore(_expand_path(args.known_hosts))
 
     if args.action == "list":
         entries = store.load()
@@ -500,12 +521,12 @@ def cmd_provision(args: argparse.Namespace) -> int:
     # the hardened AllowGroups directive would lock the operator out.
     plan.keep_access_user = args.user
 
-    admin_public_key = _read_public_key(args.admin_public_key)
+    admin_public_key = _read_public_key(_expand_path(args.admin_public_key))
     if admin_public_key:
         for user in plan.admin_users:
             plan.admin_public_keys[user] = [admin_public_key]
 
-    sftp_public_key = _read_public_key(args.sftp_public_key)
+    sftp_public_key = _read_public_key(_expand_path(args.sftp_public_key))
     if sftp_public_key:
         for user in plan.sftp_users:
             plan.sftp_public_keys[user] = [sftp_public_key]
@@ -560,8 +581,8 @@ def cmd_gui(args: argparse.Namespace) -> int:
     from .gui.service import Service
 
     service = Service(
-        known_hosts=args.known_hosts,
-        downloads_dir=args.downloads_dir,
+        known_hosts=_expand_path(args.known_hosts),
+        downloads_dir=_expand_path(args.downloads_dir),
     )
     server = GuiServer(host=args.host, port=args.port, service=service)
 

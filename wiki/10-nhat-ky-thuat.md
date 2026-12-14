@@ -601,6 +601,89 @@ Ngoài ra `kex` vẫn là `null`: Paramiko 5 chỉ *ghi log* thỏa thuận KEX 
 không lưu vào thuộc tính. Dự án trả `null` thay vì đoán — đây là lựa chọn
 có chủ đích, và được ghi rõ trong docstring.
 
+### 1.34. Virtual root của SFTP không thực sự giới hạn — nghiêm trọng
+
+**Hiện tượng:** Trong tab *Quản lý tệp* của giao diện đồ hoạ, khi nhập
+virtual root là `/opt/sftp-jails/ftpsvc` và liệt kê `/`, giao diện hiển thị
+**toàn bộ hệ thống tệp** của máy chủ (`/etc`, `/root`, `/usr`, ...), chứ
+không phải thư mục jail.
+
+**Nguyên nhân:** `SFTPClient._resolve()` gọi
+`SafePath.resolve(self._root, path)` rồi đưa kết quả qua
+`native_to_remote(resolved.path, self._root)`.
+
+Hai lỗi chồng lên nhau ở đây:
+
+1. `SafePath` làm việc với đường dẫn **native** (đường dẫn trên đĩa của máy
+   đang chạy client), vì nó phải gọi `os.path.realpath()` để phát hiện
+   symlink escape. Nhưng virtual root nằm trên **máy chủ**, không nằm trên
+   đĩa của client. Khi client chạy trên Windows, `os.path.abspath()` biến
+   `/opt/sftp-jails/ftpsvc` thành `D:\opt\sftp-jails\ftpsvc`.
+2. `native_to_remote()` lại tính `os.path.relpath(path, root)` để tạo đường
+   dẫn tương đối. Khi `path` **chính là** `root`, `relpath` trả về `"."`,
+   và hàm trả về `"/"` — tức là **gốc hệ thống tệp thật**.
+
+Nói cách khác: phép kiểm tra "đường dẫn có nằm trong root không" chạy trên
+một hệ thống tệp hoàn toàn khác với hệ thống tệp mà đường dẫn thực sự
+chỉ tới. Kiểm tra vì vậy **luôn đúng** và ràng buộc **không bao giờ có tác
+dụng**.
+
+Điều đáng chú ý là chống traversal vẫn hoạt động, vì nó dựa trên
+`validate_relative_name()` và kiểm tra `..` thuần ngữ — nên lỗi này chỉ lộ
+ra khi xem *nội dung* mà virtual root cho phép thấy, chứ không phải khi
+thử truy nhập ra ngoài.
+
+**Sửa:** Viết lại `_resolve()` theo hướng thuần ngữ trên đường dẫn POSIX:
+
+- đường dẫn đã nằm sẵn trong root thì dùng nguyên trạng (ví dụ
+  `/upload/data.csv` với root `/upload`, đúng như tài liệu mô tả);
+- đường dẫn tương đối thì nối vào root;
+- `..` bị **từ chối** thay vì bị gộp lại, để hành vi tấn công hiện ra trong
+  nhật ký;
+- kết quả luôn được kiểm tra bằng `is_within()`.
+
+Kiểm tra tồn tại (`must_exist`) cũng chuyển sang gọi `stat()` **trên máy
+chủ**, vì đường dẫn này thuộc về hệ thống tệp từ xa.
+
+**Kết quả sau khi sửa, chạy trên máy chủ thật:**
+
+```
+$ btl sftp 192.168.118.128 -u tuananh -i ~/.ssh/id_ed25519 \
+      --root /opt/sftp-jails/ftpsvc --path /
+d drwx------    4.0 KiB upload          # trước đây: toàn bộ hệ thống tệp
+
+$ btl sftp ... --root /opt/sftp-jails/ftpsvc --path ../../../etc
+error: path '../../../etc' contains a parent directory reference
+```
+
+**Bài học:** Một cơ chế kiểm tra chỉ có ý nghĩa nếu nó kiểm tra **đúng đối
+tượng**. Ở đây cơ chế kiểm tra đường dẫn lại dùng `realpath` trên đĩa cục
+bộ trong khi đường dẫn chỉ tới đĩa của máy chủ — nên phép kiểm tra luôn
+"đạt" và ràng buộc biến mất âm thầm. Loại lỗi này không lộ ra trong unit
+test vì unit test chỉ kiểm tra kết quả của các hàm thuần; nó chỉ lộ ra khi
+**nhìn vào dữ liệu mà giao diện thực sự hiển thị**.
+
+### 1.35. `btl audit` cục bộ thất bại với người dùng không phải root
+
+**Hiện tượng:** `btl audit` chạy trực tiếp trên máy chủ báo:
+
+```
+'sshd -T' failed with status 1: sshd: no hostkeys available -- exiting.
+```
+
+**Nguyên nhân:** `sshd -T` phải đọc được host key, mà host key chỉ root đọc
+được (`-rw------- root root`). Lệnh `sudo sshd -T` thì chạy được, nhưng
+`btl audit` cục bộ gọi `sshd -T` trực tiếp.
+
+**Sửa:** `sshd_effective_config()` thử `sshd -T` trước, và nếu thất bại thì
+thử lại bằng `sudo -n sshd -T`. `sudo -n` không hỏi mật khẩu nên lệnh không
+bị treo khi chạy trong môi trường không có terminal.
+
+**Bài học:** Một lệnh chỉ chạy được với quyền cao hơn là đặc điểm rất phổ biến
+trên Linux. Công cụ kiểm định cấu hình mà chỉ chạy được với quyền root thì
+không dùng được trong đúng tình huống nó cần dùng: kiểm tra xem máy chủ đã
+được hardening hay chưa.
+
 ---
 
 ## 2. Quyết định thiết kế
@@ -822,7 +905,45 @@ nguồn sự thật duy nhất**. Bài học này đã được đưa vào quy t
   lần đóng trang đều tạo ra traceback thì log thật sự sẽ bị nhiễu và những
   lỗi quan trọng sẽ bị chôn vùi.
 
----
+### 1.41. Tải về bằng `btl scp` cắt cụt chính tệp nguồn
+
+- **Hiện tượng:** `btl scp --download <local> tuananh@host:/tmp/src.txt` báo
+  `unexpected end-of-file marker: b'\x01'`, tệp đích không tồn tại, còn tệp
+  nguồn trên máy chủ bị rút ngắn còn vài byte (hoặc thành toàn số 0).
+  Tải về một tệp có tên khác lại thành công.
+- **Nguyên nhân:** `ScpSink` đặt tên tệp theo tên **phía máy chủ**. Khi tải
+  một tệp đơn, đích đến là thư mục cha của tên người dùng yêu cầu, và tệp
+  được đổi tên **sau khi** truyền xong. Nếu tên đó trùng với tên tệp đã có
+  trong thư mục đích, sink mở chính tệp ấy ở chế độ `"wb"` và **cắt cụt nó
+  trước khi đọc xong**. Trong trường hợp xấu nhất, tệp bị cắt chính là tệp
+  nguồn đang được máy chủ đọc.
+- **Sửa:** Nhận tệp đơn vào một thư mục tạm riêng (`.btl-scp-*`) trong thư
+  mục đích, rồi đổi tên và dọn thư mục tạm. Tên do máy chủ đặt không còn
+  chạm được vào bất kỳ tệp nào đã có.
+- **Sửa phụ:** `ScpSink.receive()` nay nhận ra dòng mở đầu bằng byte trạng
+  thái `\x01`/`\x02` là thông báo lỗi của peer và hiển thị nguyên văn
+  (`peer reported a warning: scp: /tmp/x: No such file or directory`) thay vì
+  `unknown control message type: '\x01'`.
+- **Bài học:** Ghi đè là hành vi ngầm định của `open(..., "wb")`, mà nguồn và
+  đích của một lần tải về có thể nằm cùng một thư mục. Kiểm thử đơn vị không
+  phát hiện ra vì kênh giả lập trả dữ liệu đã có sẵn trong bộ nhớ; phải có
+  kênh đọc **lười** (như máy chủ thật) thì lỗi mới hiện ra. Đã bổ sung 3 test
+  hồi quy trong `tests/test_scp_client.py::TestDownloadCollision`.
+
+### 1.42. `sed -i` trên máy ảo làm hỏng nội dung tệp
+
+- **Hiện tượng:** Sau khi đồng bộ mã nguồn sang VM rồi chạy `sed -i 's/\r$//'`,
+  pytest báo `ImportError: cannot import name 'ValidationErro'`:
+  `sed` đã xoá mất một ký tự cuối dòng.
+- **Nguyên nhân:** `sed -i` ghi lại toàn bộ tệp qua một tệp tạm rồi `rename`.
+  Trên máy ảo này, thao tác đó làm mất byte cuối cùng của tệp sau khi đồng bộ
+  qua SFTP. Python **không** cần chuyển CRLF sang LF, nên bước này là thừa.
+- **Sửa:** Bỏ hẳn bước `sed` khi triển khai lên VM; chỉ giữ nó trong
+  `scripts/normalise-line-endings.py` cho các tệp `.sh` (nơi CRLF thật sự
+  phá vỡ shebang) và chạy trước khi đồng bộ.
+- **Bài học:** Mọi bước "dọn dẹp" tự động trên mã nguồn phải được coi là một
+  phép biến đổi có thể phá hoại và phải được kiểm chứng (checksum) sau đó.
+  Khi không cần thiết, không nên sửa tệp chút nào.
 
 ---
 

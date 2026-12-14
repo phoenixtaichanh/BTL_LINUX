@@ -127,8 +127,9 @@ btl sftp 192.168.118.128 -u ftpsvc -i ~/.ssh/id_ed25519_sftp \
        --upload ./data.csv /upload/
 
 # Tải về có ràng buộc thư mục
+# Thứ tự tham số vị trí luôn là: <host> <cục bộ> <từ xa>, cho cả hai chiều.
 btl sftp 192.168.118.128 -u ftpsvc -i ~/.ssh/id_ed25519_sftp \
-       --root /upload --download /upload/data.csv ./
+       --root /upload --download ./data.csv /upload/data.csv
 ```
 
 Output liệt kê:

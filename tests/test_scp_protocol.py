@@ -189,6 +189,40 @@ class TestScpSink:
         with pytest.raises(SCPError):
             sink.receive(read_line, read_exactly, sent.append)
 
+    def test_reports_peer_error_text(self, tmp_path):
+        """A line prefixed with a status byte is the peer's own error text."""
+        dest = tmp_path / "dest"
+        dest.mkdir()
+        sink = ScpSink(str(dest))
+
+        lines = [b"\x01scp: /tmp/missing.txt: No such file or directory"]
+
+        def read_line():
+            return lines.pop(0) if lines else None
+
+        def read_exactly(n):
+            return b""
+
+        with pytest.raises(SCPError, match="No such file or directory"):
+            sink.receive(read_line, read_exactly, [].append)
+
+    def test_reports_peer_fatal_error(self, tmp_path):
+        """A fatal status byte is reported as an error, not a message type."""
+        dest = tmp_path / "dest"
+        dest.mkdir()
+        sink = ScpSink(str(dest))
+
+        lines = [b"\x02scp: protocol error"]
+
+        def read_line():
+            return lines.pop(0) if lines else None
+
+        def read_exactly(n):
+            return b""
+
+        with pytest.raises(SCPError, match="protocol error"):
+            sink.receive(read_line, read_exactly, [].append)
+
 
 class TestScpSource:
     def test_sends_single_file(self, tmp_path):

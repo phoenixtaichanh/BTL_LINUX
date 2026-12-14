@@ -9,7 +9,14 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from btl.cli import _parse_args, _split_remote_spec, build_parser, main  # noqa: E402
+from btl.cli import (  # noqa: E402
+    _build_connection,
+    _expand_path,
+    _parse_args,
+    _split_remote_spec,
+    build_parser,
+    main,
+)
 from btl.provision.provisioner import (  # noqa: E402
     BANNER_TEXT,
     JAIL_BASE,
@@ -23,6 +30,46 @@ from btl.provision.provisioner import (  # noqa: E402
 )
 from btl.security.sshd_config import SSHDPolicy  # noqa: E402
 from btl.utils.errors import AuthError, ConfigError  # noqa: E402
+
+
+class TestPathExpansion:
+    """A path stored in a shell variable arrives with a literal ``~``.
+
+    The shell expands ``~`` only when it is written directly in the command
+    line, so ``ARGS="--identity ~/.ssh/id_ed25519"; btl audit $ARGS`` hands
+    the program the literal string.  Without expanding it the program
+    reports the misleading "private key not found".
+    """
+
+    def test_a_leading_tilde_is_expanded(self):
+        assert _expand_path("~/.ssh/id_ed25519") == (
+            os.path.expanduser("~") + "/.ssh/id_ed25519"
+        )
+
+    def test_an_absolute_path_is_left_alone(self):
+        assert _expand_path("/tmp/key") == "/tmp/key"
+
+    def test_none_stays_none(self):
+        assert _expand_path(None) is None
+
+    def test_an_empty_value_stays_empty(self):
+        assert _expand_path("") == ""
+
+    def test_environment_variables_are_expanded(self, monkeypatch):
+        monkeypatch.setenv("BTL_TEST_DIR", "/srv/keys")
+        assert _expand_path("$BTL_TEST_DIR/id") == "/srv/keys/id"
+
+    def test_the_connection_uses_the_expanded_key_path(self):
+        args = _parse_args(
+            build_parser(),
+            ["ssh", "example.com", "--identity", "~/.ssh/id_ed25519", "uptime"],
+        )
+        # The literal path is replaced by the expanded one before the
+        # connection is built, so a path kept in a shell variable behaves
+        # like one typed directly on the command line.
+        config = _build_connection(args)
+        assert config.auth.key_path == os.path.expanduser("~") + "/.ssh/id_ed25519"
+        assert "~" not in config.auth.key_path
 
 
 class TestParser:

@@ -208,6 +208,20 @@ SFTPClient(sftp, root="/home/alice")
   → ValidationError: path contains a parent directory reference
 ```
 
+Ràng buộc được áp dụng theo cách sau:
+
+| Đường dẫn yêu cầu | Root | Kết quả |
+| --- | --- | --- |
+| `/` | `/opt/sftp-jails/ftpsvc` | `/opt/sftp-jails/ftpsvc` |
+| `/upload` | `/opt/sftp-jails/ftpsvc` | `/opt/sftp-jails/ftpsvc/upload` |
+| `/upload/data.csv` | `/upload` | `/upload/data.csv` (đã nằm trong root) |
+| `../../../etc/passwd` | bất kỳ | `ValidationError` — bị từ chối |
+
+Phép kiểm tra là **thuần ngữ** trên đường dẫn POSIX, vì virtual root nằm
+trên máy chủ chứ không nằm trên đĩa của client. Mọi thao tác kiểm tra tồn tại
+(`stat`) cũng được gửi tới máy chủ, vì đó là hệ thống tệp mà đường dẫn này
+chỉ tới.
+
 Điểm quan trọng: ràng buộc này nằm ở **client**, nên nó bảo vệ cả khi máy
 chủ bị cấu hình sai hoặc bị xâm nhập. Ở phía server, `ChrootDirectory` +
 `ForceCommand internal-sftp` là lớp phòng thủ thứ hai.

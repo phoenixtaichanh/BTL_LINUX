@@ -321,6 +321,15 @@ class ScpSink:
             line = read_line()
             if line is None:
                 break
+            # The peer reports a problem by prefixing the line with an
+            # acknowledgement byte instead of sending a control message, for
+            # example "\x01scp: /nope: No such file or directory".  Decoding
+            # it as a message would only yield a confusing "unknown control
+            # message type", so the peer's own text is surfaced instead.
+            if line[0:1] in (ACK_ERROR, ACK_WARNING):
+                text = line[1:].decode("utf-8", errors="replace").strip()
+                kind = "error" if line[0:1] == ACK_ERROR else "warning"
+                raise SCPError(f"peer reported a {kind}: {text or '(no message)'}")
             message = decode_message(line)
 
             if message.type is MessageType.TIME:

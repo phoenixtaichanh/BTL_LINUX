@@ -19,7 +19,6 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from btl.ssh.hostkeys import (  # noqa: E402
-    HostKeyEntry,
     HostKeyPolicy,
     HostKeyStatus,
     KnownHostsStore,
